@@ -135,9 +135,12 @@ class SupervisionTest(workflow_test.POCWorkflowTest):
         self.successful(event,'dismiss',resolution='normal',note='核查历史片段，确认为正常讨论')
 
     def test_export_has_workflow_and_honest_missing_media_manifest(self):
+        from app.routers import evidence as router
         event=self.create()
         self.successful(event,'dismiss',resolution='false_positive')
-        response=self.client.get(f"/api/events/{event['event_id']}/evidence-package")
+        with patch.object(router,'_minio_client',side_effect=AssertionError('事件未关联对象存储证据')) as storage:
+            response=self.client.get(f"/api/events/{event['event_id']}/evidence-package")
+        storage.assert_not_called()
         self.assertEqual(response.status_code,200,response.text)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             detail=json.loads(archive.read('event.json'))
@@ -149,6 +152,26 @@ class SupervisionTest(workflow_test.POCWorkflowTest):
             for line in archive.read('manifest.sha256').decode().splitlines():
                 digest,name=line.split('  ',1)
                 self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(),digest)
+
+    def test_export_records_unavailable_object_when_storage_configuration_is_missing(self):
+        from app.models import Evidence
+        from app.routers import evidence as router
+        event = self.create()
+        with self.Session.begin() as db:
+            row = Evidence(event_id=event['event_id'], evidence_type='video', object_key='private/test.mp4')
+            db.add(row)
+            db.flush()
+            eid = row.id
+        with patch.object(router.settings, 'minio_root_password', ''):
+            self.assertEqual(self.client.get(f'/api/evidence/objects/{eid}/content').status_code, 503)
+            response = self.client.get(f"/api/events/{event['event_id']}/evidence-package")
+        self.assertEqual(response.status_code, 200, response.text)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            items = json.loads(archive.read('integrity.json'))['items']
+            name = f'media/{eid}_test.mp4'
+            self.assertIn({'file': name, 'status': 'unavailable', 'reason': '证据存储配置不可用'}, items)
+            self.assertIn('event.json', archive.namelist())
+            self.assertNotIn(name, archive.namelist())
 
     def test_event_recordings_never_fall_back_to_unrelated_time(self):
         from app.routers import media_clips

@@ -24,9 +24,13 @@ def _minio_client(session: Session):
     from minio import Minio
     import urllib3
     endpoint = settings.minio_endpoint
-    return Minio(endpoint, access_key=settings.minio_root_user,
-                 secret_key=settings.minio_root_password, secure=False,
-                 http_client=urllib3.PoolManager(timeout=urllib3.Timeout(connect=2,read=8),retries=False)), settings.minio_bucket
+    try:
+        client = Minio(endpoint, access_key=settings.minio_root_user,
+                       secret_key=settings.minio_root_password, secure=False,
+                       http_client=urllib3.PoolManager(timeout=urllib3.Timeout(connect=2,read=8),retries=False))
+    except ValueError:
+        raise HTTPException(503, '证据存储配置不可用') from None
+    return client, settings.minio_bucket
 
 
 @router.get('/evidence/objects/{evidence_id}/content')
@@ -78,9 +82,9 @@ def manifest(session: Session = Depends(get_session)):
     """证据资产清单：音频录音（含登记哈希）、关键帧对象统计。"""
     recordings = session.execute(text(
         "select recording_id, title, sha256, duration_ms, status, pcm_path from audio_recordings order by created_at")).mappings().all()
-    client, bucket = _minio_client(session)
     keyframes = []
     try:
+        client, bucket = _minio_client(session)
         objects = client.list_objects(bucket, prefix=KEYFRAME_PREFIX, recursive=True)
         for item in objects:
             keyframes.append({"object_key": item.object_name, "size": item.size,
@@ -403,9 +407,19 @@ def evidence_package(event_id: str, request: Request, session: Session = Depends
                 return add_stream(name,io.BytesIO(content))
             def missing(name,reason):
                 integrity.append({'file':name,'status':'unavailable','reason':reason})
-            client,bucket = _minio_client(session)
-            for evidence in session.query(Evidence).filter(Evidence.event_id==event_id).order_by(Evidence.id).all():
+            stored_evidence = session.query(Evidence).filter(Evidence.event_id==event_id).order_by(Evidence.id).all()
+            storage = None
+            if stored_evidence:
+                try:
+                    storage = _minio_client(session)
+                except HTTPException:
+                    log.warning('对象存储配置不可用，证据包将记录缺失的媒体')
+            for evidence in stored_evidence:
                 name = f'media/{evidence.id}_{PurePosixPath(evidence.object_key).name}'
+                if storage is None:
+                    missing(name,'证据存储配置不可用')
+                    continue
+                client,bucket = storage
                 response = None
                 try:
                     response = client.get_object(bucket,evidence.object_key)
