@@ -213,6 +213,8 @@ make test
 make web
 ```
 
+只检查 Compose 配置时运行 `make compose`，该目标校验基础配置、Linux 覆盖文件与可选组件的组合。启动业务平台之后可调用 `/health/live` 检查 API 进程，再用 `/health/ready` 检查 PostgreSQL、Redis 和 MinIO。请求应发送给 API 服务。
+
 完整集成检查使用显式指定的专用 PostgreSQL / Redis 环境，步骤见 [开发与交付](docs/development.md)。现场机位的识别效果需要使用实际正负样本验收；代码测试或空室接口调用不代表现场准确率。
 
 欢迎通过 [Issues](https://github.com/fuyuxiang/ibess/issues) 提交可复现问题或场景建议。请说明使用版本、部署方式、复现步骤和预期结果；涉及现场资料时，提供脱敏描述或合成样本。
