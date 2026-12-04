@@ -218,3 +218,9 @@ make web
 完整集成检查使用显式指定的专用 PostgreSQL / Redis 环境，步骤见 [开发与交付](docs/development.md)。现场机位的识别效果需要使用实际正负样本验收；代码测试或空室接口调用不代表现场准确率。
 
 欢迎通过 [Issues](https://github.com/fuyuxiang/ibess/issues) 提交可复现问题或场景建议。请说明使用版本、部署方式、复现步骤和预期结果；涉及现场资料时，提供脱敏描述或合成样本。
+
+## 开源许可证
+
+本项目原创代码采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`）。
+
+第三方组件保留各自的许可证。
